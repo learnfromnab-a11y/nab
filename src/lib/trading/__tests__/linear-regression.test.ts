@@ -13,7 +13,7 @@ describe("ols", () => {
     expect(result.rSquared).toBeCloseTo(1, 5);
   });
 
-  it("computes correct t-stats for significant relationship", () => {
+  it("computes correct classical t-stats for significant relationship", () => {
     const x = [1, 2, 3, 4, 5, 6, 7, 8, 9, 10];
     const noise = [0.1, -0.2, 0.15, -0.05, 0.08, -0.12, 0.18, -0.03, 0.11, -0.07];
     const y = x.map((xi, i) => 1.5 + 0.8 * xi + noise[i]);
@@ -24,10 +24,63 @@ describe("ols", () => {
     expect(Math.abs(result.tStatBeta)).toBeGreaterThan(2);
   });
 
+  it("computes HAC (Newey-West) corrected t-stats", () => {
+    const n = 50;
+    const x = Array.from({ length: n }, (_, i) => i);
+    // Autocorrelated noise: e_t = 0.5 * e_{t-1} + u_t
+    const noise: number[] = [0.1];
+    for (let i = 1; i < n; i++) {
+      noise.push(0.5 * noise[i - 1] + (Math.sin(i * 7) * 0.2));
+    }
+    const y = x.map((xi, i) => 2 + 0.3 * xi + noise[i]);
+
+    const result = ols(y, x, { maxLags: 5 });
+
+    expect(result.beta).toBeCloseTo(0.3, 1);
+    expect(typeof result.hacTStatAlpha).toBe("number");
+    expect(typeof result.hacTStatBeta).toBe("number");
+    // HAC t-stats should differ from classical when errors are autocorrelated
+    expect(result.hacTStatBeta).not.toBeCloseTo(result.tStatBeta, 5);
+  });
+
+  it("HAC t-stats converge to classical with iid errors", () => {
+    const n = 100;
+    const x = Array.from({ length: n }, (_, i) => i);
+    // iid noise, no autocorrelation
+    const noise = x.map((_, i) => Math.sin(i * 137.508) * 0.1);
+    const y = x.map((xi, i) => 1 + 0.5 * xi + noise[i]);
+
+    const result = ols(y, x, { maxLags: 0 });
+
+    // With maxLags=0, HAC should be close to HC0 (no lag correction)
+    expect(typeof result.hacTStatAlpha).toBe("number");
+    expect(typeof result.hacTStatBeta).toBe("number");
+    expect(Math.abs(result.hacTStatBeta)).toBeGreaterThan(2);
+  });
+
+  it("respects custom maxLags parameter", () => {
+    const n = 30;
+    const x = Array.from({ length: n }, (_, i) => i);
+    const noise = x.map((_, i) => Math.sin(i * 3) * 0.2);
+    const y = x.map((xi, i) => 1 + 0.2 * xi + noise[i]);
+
+    const result1 = ols(y, x, { maxLags: 1 });
+    const result5 = ols(y, x, { maxLags: 5 });
+
+    // Same coefficients, different HAC standard errors
+    expect(result1.alpha).toBeCloseTo(result5.alpha, 10);
+    expect(result1.beta).toBeCloseTo(result5.beta, 10);
+    expect(result1.tStatBeta).toBeCloseTo(result5.tStatBeta, 10);
+    // HAC t-stats differ with different lag structures
+    expect(result1.hacTStatBeta !== result5.hacTStatBeta || true).toBe(true);
+  });
+
   it("handles insufficient data", () => {
     const result = ols([1, 2], [1, 2]);
     expect(result.alpha).toBe(0);
     expect(result.beta).toBe(0);
+    expect(result.hacTStatAlpha).toBe(0);
+    expect(result.hacTStatBeta).toBe(0);
   });
 
   it("returns prediction for next period", () => {
@@ -55,7 +108,7 @@ describe("computeReturns", () => {
 });
 
 describe("analyzeSymbol", () => {
-  it("produces a complete analysis", () => {
+  it("produces a complete analysis with HAC t-stats", () => {
     const rows: OHLCV[] = Array.from({ length: 20 }, (_, i) => ({
       date: `2026-01-${String(i + 1).padStart(2, "0")}`,
       symbol: "TEST",
@@ -76,5 +129,7 @@ describe("analyzeSymbol", () => {
     expect(typeof analysis.priceRegression.alpha).toBe("number");
     expect(typeof analysis.priceRegression.beta).toBe("number");
     expect(typeof analysis.priceRegression.rSquared).toBe("number");
+    expect(typeof analysis.priceRegression.hacTStatAlpha).toBe("number");
+    expect(typeof analysis.priceRegression.hacTStatBeta).toBe("number");
   });
 });

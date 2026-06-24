@@ -7,6 +7,7 @@ import type {
   VerificationVerdict,
 } from "../types";
 import { VERIFICATION_RULES } from "../config";
+import { ols } from "../signals/linear-regression";
 
 function runLinearRegressionBacktest(
   signal: Signal,
@@ -57,22 +58,10 @@ function runLinearRegressionBacktest(
     if (dd > maxDrawdown) maxDrawdown = dd;
   }
 
-  const n = dailyReturns.length;
-  const tStat = n > 1 ? (meanReturn / (stdDev / Math.sqrt(n))) : 0;
-  const lag = Math.min(Math.floor(Math.pow(n, 1 / 3)), 5);
-  let nwVariance = variance / n;
-  for (let l = 1; l <= lag; l++) {
-    let autocovariance = 0;
-    for (let i = l; i < n; i++) {
-      autocovariance +=
-        (dailyReturns[i] - meanReturn) * (dailyReturns[i - l] - meanReturn);
-    }
-    autocovariance /= n;
-    const weight = 1 - l / (lag + 1);
-    nwVariance += (2 * weight * autocovariance) / n;
-  }
-  const neweyWestTStat =
-    nwVariance > 0 ? meanReturn / Math.sqrt(nwVariance) : tStat;
+  // OLS with HAC (Newey-West) corrected t-stats: y = alpha + beta*t + e
+  const timeIndex = dailyReturns.map((_, i) => i);
+  const maxLags = Math.min(Math.floor(Math.pow(dailyReturns.length, 1 / 3)), 5);
+  const regression = ols(dailyReturns, timeIndex, { maxLags });
 
   const totalReturn = cumulative - 1;
   const wins = dailyReturns.filter((r) => r > 0).length;
@@ -83,7 +72,7 @@ function runLinearRegressionBacktest(
   return {
     sharpeRatio,
     maxDrawdown,
-    neweyWestTStat,
+    neweyWestTStat: regression.hacTStatAlpha,
     outOfSampleYears,
     totalReturn,
     winRate,

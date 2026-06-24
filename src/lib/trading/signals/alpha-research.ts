@@ -72,9 +72,9 @@ function generateSignalsFromRegression(
     const symbolRows = bySymbol.get(analysis.symbol)!;
     const lastRow = symbolRows.sort((a, b) => b.date.localeCompare(a.date))[0];
 
-    const trendStrength = Math.abs(priceRegression.tStatBeta);
-    const volumeConfirmation = Math.abs(volumeRegression.tStatBeta) > 1.5;
-    const alphaSignificant = Math.abs(priceRegression.tStatAlpha) > 2.0;
+    const trendStrength = Math.abs(priceRegression.hacTStatBeta);
+    const volumeConfirmation = Math.abs(volumeRegression.hacTStatBeta) > 1.5;
+    const alphaSignificant = Math.abs(priceRegression.hacTStatAlpha) > 2.0;
 
     if (trendStrength < 1.5 && !alphaSignificant) continue;
 
